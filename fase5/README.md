@@ -8,8 +8,8 @@ orientações e organizar a revisão humana. A decisão final é sempre do profi
 
 ## Grupo e entrega
 
-| Integrante | RM |
-| --- | --- |
+| Integrante    | RM            |
+| ------------- | ------------- |
 | _preencher_ | _preencher_ |
 | _preencher_ | _preencher_ |
 
@@ -51,13 +51,13 @@ pergunta e relato vão para o provedor; usar apenas dados públicos ou sintétic
 
 Scripts de análise (geram os arquivos de `resultados/fase5/`):
 
-| Comando | O que faz |
-| --- | --- |
-| `python -m fase5.explore` | exploração e testes de preparo (`exploracao.json`, `figuras/`) |
-| `python -m fase5.rag_eval` | compara configurações do RAG (`avaliacao_rag.json`) |
-| `python -m fase5.compare_llm` | compara modelos do Groq no fluxo real (`comparacao_llm.json`) |
+| Comando                          | O que faz                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| `python -m fase5.explore`      | exploração e testes de preparo (`exploracao.json`, `figuras/`)      |
+| `python -m fase5.rag_eval`     | compara configurações do RAG (`avaliacao_rag.json`)                   |
+| `python -m fase5.compare_llm`  | compara modelos do Groq no fluxo real (`comparacao_llm.json`)           |
 | `python -m fase5.validate_llm` | executa um caso com LLM real e guarda a resposta (`validacao_llm.json`) |
-| `python -m fase5.report` | gera o relatório em PDF a partir desses arquivos e roda os testes |
+| `python -m fase5.report`       | gera o relatório em PDF a partir desses arquivos e roda os testes        |
 
 ## Arquitetura
 
@@ -71,14 +71,14 @@ Interface web / API (FastAPI)
   -> profissional revisa e registra a decisão (POST /revisao)
 ```
 
-| Arquivo | Papel |
-| --- | --- |
-| `train.py` | treino, comparação, métricas e seleção dos exemplos |
-| `explore.py` | exploração dos dados e teste das decisões de preparo |
-| `rag.py` | pré-processamento e recuperação; `rag_eval.py` avalia as variantes |
-| `service.py` | grafo LangGraph, prompt, extração de citações e auditoria |
-| `app.py` e `web/` | API e interface (HTML/JS puro, mesmo padrão das Fases 3 e 4) |
-| `compare_llm.py`, `validate_llm.py`, `smoke.py` | verificações com LLM real e no Docker |
+| Arquivo                                               | Papel                                                                   |
+| ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| `train.py`                                          | treino, comparação, métricas e seleção dos exemplos                |
+| `explore.py`                                        | exploração dos dados e teste das decisões de preparo                 |
+| `rag.py`                                            | pré-processamento e recuperação; `rag_eval.py` avalia as variantes |
+| `service.py`                                        | grafo LangGraph, prompt, extração de citações e auditoria           |
+| `app.py` e `web/`                                 | API e interface (HTML/JS puro, mesmo padrão das Fases 3 e 4)           |
+| `compare_llm.py`, `validate_llm.py`, `smoke.py` | verificações com LLM real e no Docker                                 |
 
 ## Dados e preparo
 
@@ -105,10 +105,10 @@ mantivemos o StandardScaler.
 Divisão estratificada 455/114, seed 42. Seleção por recall maligno médio em CV
 de cinco folds no treino, com F1 como desempate; o teste só entra na avaliação final.
 
-| Modelo | Recall CV | Accuracy | Precision maligno | Recall maligno | F1 maligno | FN |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Regressão logística | 0,9647 | 0,9825 | 0,9762 | 0,9762 | 0,9762 | 1 |
-| Random Forest | 0,9529 | 0,9561 | 0,9512 | 0,9286 | 0,9398 | 3 |
+| Modelo                | Recall CV | Accuracy | Precision maligno | Recall maligno | F1 maligno | FN |
+| --------------------- | --------: | -------: | ----------------: | -------------: | ---------: | -: |
+| Regressão logística |    0,9647 |   0,9825 |            0,9762 |         0,9762 |     0,9762 |  1 |
+| Random Forest         |    0,9529 |   0,9561 |            0,9512 |         0,9286 |     0,9398 |  3 |
 
 Falso negativo pode atrasar a investigação; falso positivo gera ansiedade e
 exames adicionais. Por isso o recall maligno orienta a escolha, sem esconder
@@ -133,10 +133,10 @@ A primeira versão (TF-IDF sem stopwords, limiar 0,01, três documentos) devolvi
 a base inteira para quase toda pergunta. Em 21 perguntas de atendimento e 5 fora
 do escopo:
 
-| Configuração | Acerto top-3 | Precisão | Abstenção fora do escopo | Docs/pergunta |
-| --- | ---: | ---: | ---: | ---: |
-| v1 | 0,76 | 0,27 | 0,00 | 3,0 |
-| stopwords + palavras-chave + prefixo 6 (atual) | 1,00 | 0,83 | 0,60 | 1,4 |
+| Configuração                                 | Acerto top-3 | Precisão | Abstenção fora do escopo | Docs/pergunta |
+| ---------------------------------------------- | -----------: | --------: | -------------------------: | ------------: |
+| v1                                             |         0,76 |      0,27 |                       0,00 |           3,0 |
+| stopwords + palavras-chave + prefixo 6 (atual) |         1,00 |      0,83 |                       0,60 |           1,4 |
 
 Duas perguntas fora do escopo ainda recuperam um documento por casamento
 acidental ("alta", "previsão"), e "medidas" traz também o documento de medidas
