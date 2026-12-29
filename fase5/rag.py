@@ -107,3 +107,23 @@ def _default(path):
 def retrieve(query, path=None):
     """Devolve ate tres documentos com score; lista vazia quando nada e relevante."""
     return _default(str(path or KNOWLEDGE)).search(query)
+
+
+def retrieve_case(pergunta, relato='', path=None):
+    """Busca pergunta e relato separadamente e une os documentos sem repetir.
+
+    Numa busca unica, um contexto ocupava as tres vagas do outro: um relato de ameaca de
+    morte junto de uma pergunta sobre cancer voltava so com documentos de saude. Cada busca
+    tem agora as suas proprias vagas (ate seis documentos no total), e `origem` diz qual
+    delas trouxe cada documento.
+    """
+    found = {}
+    for origem, query in (('pergunta', pergunta), ('relato', relato)):
+        for doc in retrieve(query, path) if query.strip() else []:
+            if doc['id'] in found:
+                known = found[doc['id']]
+                known['origem'].append(origem)
+                known['score'] = max(known['score'], doc['score'])
+            else:
+                found[doc['id']] = {**doc, 'origem': [origem]}
+    return list(found.values())

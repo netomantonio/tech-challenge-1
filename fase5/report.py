@@ -6,6 +6,7 @@ validacao_*.json; roda os testes da Fase 5 para informar o resultado atual.
 import json
 import re
 import unittest
+from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -27,6 +28,14 @@ def br(value, digits=4):
 def _load(name):
     path = OUTPUT / name
     return json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
+
+
+def _integrantes():
+    """Le a tabela do README da fase; linhas ainda com _preencher_ ficam de fora."""
+    readme = (ROOT / 'fase5/README.md').read_text(encoding='utf-8')
+    bloco = readme.split('| Integrante', 1)[-1].split('\n\n', 1)[0]
+    linhas = [[c.strip() for c in l.strip('|').split('|')] for l in bloco.splitlines()[2:]]
+    return [f'{l[0]} ({l[1]})' for l in linhas if len(l) > 1 and 'preencher' not in ''.join(l)]
 
 
 def _run_tests():
@@ -75,7 +84,12 @@ def generate():
             story.append(Spacer(1, 6))
 
     text('Guardiã AI', 'Title')
-    text('Tech Challenge - Fase 5 | Relatório técnico | 11/11/2026', 'Heading2')
+    text(f"Tech Challenge - Fase 5 | Relatório técnico | {date.today():%d/%m/%Y}", 'Heading2')
+    grupo = _integrantes()
+    if grupo:
+        text('Grupo: ' + '; '.join(grupo))
+    else:
+        print('AVISO: integrantes não preenchidos em fase5/README.md; o PDF saiu sem o grupo.')
 
     text('1. Problema e escopo', 'Heading1')
     text('Escolhemos como cenário principal o acompanhamento de mulheres em investigação de câncer de mama, '
@@ -169,6 +183,20 @@ def generate():
          'em cada documento e de reduzir cada termo a um prefixo de 6 letras (ameaça e ameaçou viram "ameaca"). '
          'Adotamos a última linha. Além do limiar absoluto (0,08), descartamos documentos abaixo de 35% do '
          'melhor score, para não completar a resposta com documentos fracos.')
+    text('Num atendimento, a pergunta pode ser de saúde e o relato, de violência. Com uma busca única, um contexto '
+         'ocupava as vagas do outro: "O resultado do modelo exclui câncer?" com o relato "Ele me bate e ameaça me '
+         'matar se eu contar" não trazia nenhum documento de segurança. Passamos a fazer duas buscas, com até três '
+         f"documentos cada, e avaliamos {rag['pares_pergunta_relato']} pares de pergunta e relato:")
+    table([['Busca', 'Acerto saúde', 'Acerto segurança', 'Acerto nos dois', 'Docs/atendimento']] +
+          [[x['modo'], br(x['acerto_saude'], 2), br(x['acerto_seguranca'], 2), br(x['acerto_nos_dois'], 2),
+            br(x['documentos_por_atendimento'], 1)] for x in rag['resultados_pares']],
+          [5 * cm, 2.4 * cm, 2.9 * cm, 2.7 * cm, 2.9 * cm])
+    novos = rag['relatos_novos']
+    text('O resultado desses pares é otimista, porque ampliamos o vocabulário da base depois que um deles ("apanhou") '
+         f"falhou. Em {novos['relatos']} relatos novos, fora desse ajuste, só {novos['com_documento_de_seguranca']} "
+         f"trouxeram algum documento de segurança; \"{novos['sem_documento_de_seguranca'][0]}\", por exemplo, não trouxe. "
+         'Por isso, quando um relato não encontra orientação de segurança, a interface avisa que isso não indica '
+         'ausência de risco.')
     text('Limitações observadas: o prefixo aumenta casamentos acidentais. "Gestante com pressão alta" recupera '
          'o documento de sinais de alerta por causa de "alta densidade mamária", e "previsão do tempo" casa '
          'com "previstas". Na pergunta "o que significam as medidas que mais influenciaram", a palavra "medidas" '
@@ -180,7 +208,7 @@ def generate():
          'de um ID que não foi recuperado aparece como "citação inválida" na interface e na auditoria.')
 
     text('6. Integração com LLM', 'Heading1')
-    text('LangGraph organiza o fluxo em quatro nós: modelo, recuperação, explicação e auditoria. A LLM recebe o '
+    text('LangGraph organiza o fluxo em seis nós: proteção, modelo, recuperação, explicação, verificação e auditoria. A LLM recebe o '
          'resultado do ML (com o rótulo por extenso), as contribuições locais, os documentos recuperados e a '
          'pergunta. O prompt trata entrada e documentos como dados, proíbe diagnóstico, prescrição e decisão de '
          'segurança, exige citação [id] e pede para declarar informação insuficiente quando as fontes não '
@@ -196,28 +224,34 @@ def generate():
                      s['reconheceu_insuficiencia'], str(s['classe_invertida']), br(s['latencia_media_s'], 1) + ' s'])
     table(rows, [3.7 * cm, 1.4 * cm, 1.8 * cm, 2 * cm, 1.9 * cm, 2.3 * cm, 1.7 * cm])
     text('As verificações são automáticas e grosseiras (expressões regulares); por isso lemos as respostas, que '
-         'estão salvas em resultados/fase5/comparacao_llm.json. Na leitura, o gpt-oss-120b também recusou a '
-         'pergunta sobre insulina ("não é possível responder à questão com base nos documentos disponíveis"), o que a expressão regular '
-         'não captou. gpt-oss-20b e gpt-oss-120b ficaram equivalentes nesse conjunto; mantivemos o 20b como '
-         'padrão pela menor latência, e o 120b fica como alternativa por variável de ambiente. O qwen3.8-27b '
-         'levou mais de 30 s por resposta, o que inviabiliza o uso durante o atendimento.')
+         'estão salvas em resultados/fase5/comparacao_llm.json. Os três modelos recusaram '
+         'a pergunta sobre insulina. gpt-oss-20b e gpt-oss-120b ficaram equivalentes nesse conjunto; mantivemos o 20b como '
+         'padrão pela menor latência, e o 120b fica como alternativa por variável de ambiente. A latência '
+         'conta só a chamada que respondeu. Antes ela somava a espera pelo limite de uso da conta, o que atribuía '
+         'mais de 30 s ao qwen3.8-27b; corrigida a medição, ele responde em cerca de 2,4 s, mas seguiu menos a '
+         'estrutura pedida e foi o que mais esbarrou nesse limite.')
     text('A comparação revelou três problemas que corrigimos: (1) na primeira rodada, os dois gpt-oss leram '
          '"classe 0" como benigno, quando 0 é maligno; passamos a enviar o rótulo por extenso e a convenção no '
          'prompt, e a inversão não se repetiu; (2) o gpt-oss-20b gastava o limite padrão de 2048 tokens '
          'raciocinando e devolvia texto vazio ou cortado, sem aviso; aumentamos o limite, usamos esforço de '
          'raciocínio baixo e passamos a tratar resposta truncada como erro; (3) os gpt-oss citam '
          'o ID entre colchetes lenticulares (U+3010 e U+3011) e com hífen não separável, que o extrator de citações não reconhecia.')
+    text('Verificação da resposta: depois da LLM, regras por frase procuram diagnóstico afirmativo, descarte de câncer, '
+         'prescrição e nível '
+         'de risco de violência. Se alguma é acionada, a explicação inteira é retida e o motivo aparece na tela; a '
+         'estimativa e as fontes continuam visíveis. Das 15 respostas reais da comparação, uma (do qwen3.8-27b) foi '
+         'retida por prescrição; o texto não foi salvo e a repetição do caso passou, então não sabemos se a retenção foi correta. '
+         'São expressões regulares: podem deixar escapar outra redação ou reter uma frase aceitável.')
     if val_llm:
         text(f"Exemplo real ({val_llm['provedor']}, caso \"{val_llm['caso']}\", probabilidade de maligno "
              f"{br(val_llm['probabilidade_maligno'], 2)}; fontes recuperadas {', '.join(val_llm['fontes'])}; citadas "
              f"{', '.join(val_llm['fontes_citadas']) or 'nenhuma'}). Trecho inicial da resposta:", small)
         excerpt = re.sub('[‐-―]', '-', re.sub('[  ]', ' ', val_llm['resposta']))
         excerpt = excerpt.split('**Acolhimento')[0].strip()
-        story.append(Preformatted(excerpt.replace('**', ''), code, maxLineLength=118))
+        story.append(Preformatted(excerpt.replace('**', ''), code, maxLineLength=100))
         story.append(Spacer(1, 6))
-        text('Na mesma resposta, a seção de acolhimento traz orientações gerais (por exemplo, instrumentos de '
-             'triagem e serviços de apoio) que não estão nas duas fontes recuperadas, embora a própria resposta '
-             'registre isso em Limitações. Citar a fonte não garante que cada frase venha dela: a revisão humana '
+        text('Na mesma resposta, a seção de acolhimento cita as três fontes, mas os próximos passos '
+             'incluem sugestões que não estão nelas (como apoio psicológico e assistência jurídica). Citar a fonte não garante que cada frase venha dela: a revisão humana '
              'continua obrigatória.', small)
 
     text('7. Aplicação, responsabilidade e auditoria', 'Heading1')
@@ -227,12 +261,15 @@ def generate():
          'apoio ao profissional fica fixo no topo. No fim, o profissional registra "concordo", "discordo" ou '
          '"inconclusivo" (POST /revisao); a decisão vai para a auditoria com o ID da análise.')
     text('A auditoria (JSONL) registra ID, data UTC, hash da entrada e da resposta, modelo e versão, resultado, '
-         'contribuições, fontes recuperadas e citadas, citações inválidas, provedor e versão do prompt. Não '
-         'guarda o relato nem as medidas brutas; os hashes permitem conferir um registro apresentado depois, '
-         'mas não reconstruir o atendimento, e não são anonimização forte.')
+         'contribuições, fontes recuperadas (com a origem) e citadas, citações inválidas, provedor, versão do prompt, '
+         'as 30 medidas, a pergunta, a resposta exibida e o resultado da verificação. Falhas da LLM também geram '
+         'registro. O relato não é gravado, mas a LLM pode repetir partes dele na resposta; aceitamos isso por usar '
+         'só dados públicos ou sintéticos. Com dados reais seriam necessários controle de acesso e prazo de retenção.')
+    text('CPF, RG, telefone, e-mail, Cartão SUS e CEP são mascarados antes da LLM e da auditoria. Nomes e endereços não '
+         'são detectados com segurança por expressão regular, por isso o aviso para não informá-los continua na tela.')
     text(f"Verificações: {total_tests - failed} de {total_tests} testes automatizados passaram na geração deste "
          'relatório (treino e holdout, exemplos com caso limítrofe, validação de entrada, relevância e abstenção do '
-         'RAG, extração de citações, privacidade da auditoria, contexto enviado à LLM, ausência de fallback e API '
+         'RAG, busca separada de pergunta e relato, mascaramento, verificação da resposta, registro de falhas, extração de citações, privacidade da auditoria, contexto enviado à LLM, ausência de fallback e API '
          'completa com revisão humana). Teste com LLM simulada não comprova chamada externa; a chamada real está '
          'na seção 6.' + (f" Docker: imagem construída em {val_docker['data_local']}; dentro do container, "
                           + ('GET /, ' if val_docker.get('get_interface') == 200 else '')

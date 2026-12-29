@@ -1,57 +1,196 @@
-GUARDIÃ AI — ROTEIRO FASE 5 (cerca de 13 minutos, limite 15)
+GUARDIÃ AI: ROTEIRO DO VÍDEO DA FASE 5
+Duração prevista: até 13 minutos (cerca de 7 de fala; o resto é demonstração na tela). Limite: 15.
+Publicar no YouTube ou Vimeo, como público ou não listado.
 
-Antes de gravar: .env com FASE5_LLM_BACKEND=groq e chave válida; rodar
-python -m fase5.train e python -m fase5.app; abrir http://127.0.0.1:8050.
-Não mostrar o .env na tela.
+[TELA] = o que mostrar.  [FALA] = texto sugerido.
+Os números abaixo são da versão atual. Conferir de novo antes de gravar.
 
-00:00–01:00 Apresentação
-Equipe e problema: apoio à análise inicial no atendimento de mulheres em
-investigação de câncer de mama, com espaço para relato de segurança. Deixar claro
-desde o início: o sistema apoia o profissional, não diagnostica nem decide.
+======================================================================
+ANTES DE GRAVAR
+======================================================================
+[ ] .env com FASE5_LLM_BACKEND=groq e chave válida. Nunca abrir o .env na gravação.
+[ ] python -m fase5.train   e   python -m fase5.app
+[ ] http://127.0.0.1:8050 aberto; o selo no topo mostra o modelo da LLM, não "modo demo".
+[ ] Imagem Docker já construída, para não gastar tempo de vídeo com o build.
+[ ] Uma passada completa pelos casos, para confirmar que o provedor responde.
+[ ] Usar somente os casos de exemplo e relatos sintéticos.
+[ ] Abas prontas: interface, figuras, README da fase 5, knowledge.json, PDF e terminal.
 
-01:00–03:00 Dados e preparo
-Mostrar figuras de resultados/fase5/figuras (distribuição e correlação).
-Explicar: medidas de PAAF (exame, não sintoma), escalas diferentes -> padronização,
-raio/perímetro/área quase iguais, outliers mantidos porque são majoritariamente
-malignos. Mostrar a tabela de preparo testado por CV (exploracao.json).
+======================================================================
+CENA 1 | 00:00-01:00 | Problema e proposta
+======================================================================
+[TELA] Página inicial da Guardiã AI, com o aviso do topo visível.
+[FALA]
+Olá, somos o grupo [NOMES E RM] e esta é a Guardiã AI, nosso projeto da Fase 5.
+Em um atendimento à mulher, o profissional recebe informações muito diferentes: o
+resultado de um exame, uma dúvida sobre o próximo passo e, às vezes, um relato de
+violência. Nosso cenário principal é a mulher em investigação de câncer de mama, com
+espaço no mesmo atendimento para um relato ligado à segurança dela.
+A aplicação combina Machine Learning, consulta a documentos e uma LLM para apoiar a
+análise inicial. Ela não faz diagnóstico, não prescreve e não decide medidas de
+proteção. A decisão final é sempre do profissional.
 
-03:00–04:30 Modelos e métricas
-Regressão logística x Random Forest, escolha por recall maligno em CV no treino.
-Mostrar a tabela do README: 1 FN contra 3. Explicar o custo do falso negativo e
-do falso positivo e por que accuracy sozinha não basta.
+======================================================================
+CENA 2 | 01:00-02:30 | Dados e preparo
+======================================================================
+[TELA] resultados/fase5/figuras/distribuicao_top6.png e depois correlacao.png.
+[FALA]
+Usamos o conjunto público Wisconsin, com 569 amostras: 212 malignas e 357 benignas.
+São trinta medidas de núcleos celulares, extraídas de imagens de punção com agulha
+fina. Ou seja, são dados de exame, e não sintomas.
+Aqui vemos as variáveis que mais separam as duas classes. Os valores extremos se
+concentram nos casos malignos, por isso não removemos outliers: eles fazem parte do
+sinal que queremos encontrar.
+Na correlação, raio, perímetro e área medem quase a mesma coisa. Isso vai influenciar
+a leitura da explicabilidade.
+Também testamos o preparo com validação cruzada. Sem padronização, o recall da classe
+maligna foi 0,906. Com padronização, subiu para 0,965.
 
-04:30–05:30 Arquitetura e base de conhecimento
-Desenho do fluxo LangGraph (modelo -> recuperação -> explicação -> auditoria) e
-knowledge.json: 12 sínteses com ID, URL e data. São resumos, não protocolos completos.
+======================================================================
+CENA 3 | 02:30-04:00 | Modelos e métricas
+======================================================================
+[TELA] Tabela de modelos em fase5/README.md.
+[FALA]
+Comparamos regressão logística e Random Forest. Escolhemos pelo recall da classe
+maligna em validação cruzada, usando apenas o treino. O teste ficou para a avaliação final.
+No teste, a regressão logística teve recall de 0,976 e deixou passar um caso maligno.
+O Random Forest teve 0,929 e deixou passar três.
+Priorizamos o recall porque um falso negativo pode atrasar a investigação de um câncer.
+O falso positivo também tem custo, como ansiedade e exames adicionais. Por isso
+acompanhamos precision e F1, e não só a acurácia.
+Um cuidado: o teste tem 42 casos malignos. É um conjunto pequeno, e esses números não
+garantem o mesmo desempenho em um serviço real.
 
-05:30–08:30 Jornada principal na interface
-Caso "limítrofe com relato de segurança". Ler o relato sintético e clicar Analisar.
-Mostrar: estimativa (46,6%, não calibrada), contribuições em p.p. com valor e
-mediana, explicação da LLM com citações clicáveis, fontes com trecho e link
-oficial e a marcação "citada na explicação". Comentar que a resposta traz também
-orientações gerais que não estão nas fontes: por isso a revisão humana.
-Clicar "Concordo" e mostrar o registro.
+======================================================================
+CENA 4 | 04:00-05:15 | Arquitetura e RAG
+======================================================================
+[TELA] Diagrama de arquitetura no README; depois knowledge.json em um documento.
+[FALA]
+O fluxo é organizado com LangGraph. Primeiro, CPF, telefone e e-mail são mascarados. O
+modelo analisa as medidas, a recuperação consulta a base e a LLM gera a explicação. Uma
+verificação retém respostas que afirmam ou descartam câncer, prescrevem ou dão um nível de
+risco de violência.
+Por fim, a auditoria registra a análise.
+O relato não entra no classificador, e não calculamos nenhum escore de violência.
+A base tem doze sínteses que escrevemos a partir de fontes oficiais, como INCA,
+Ministério da Saúde, Lei Maria da Penha e Ligue 180. Cada uma tem identificador,
+endereço e data de consulta. São resumos, e não os protocolos completos.
 
-08:30–09:30 Erro do modelo
-Caso "falso negativo no teste": maligno no dataset, estimado como benigno (9%).
-Discutir o impacto do erro e por que a estimativa não exclui câncer.
-Observar que "medidas" recuperou também o documento de medidas protetivas:
-limite da busca lexical.
+======================================================================
+CENA 5 | 05:15-08:30 | JORNADA COMPLETA (cena principal, não cortar)
+======================================================================
+[TELA] Selecionar "Caso limítrofe com relato de segurança".
+[FALA]
+Vamos acompanhar um atendimento do início ao fim. Este caso vem do conjunto de teste, e o
+relato é sintético.
 
-09:30–10:30 Limites e abstenção
-Trocar a pergunta para algo fora da base (ex.: dose de insulina) e mostrar
-"nenhum documento relevante" e a LLM reconhecendo a falta de informação.
-Mostrar rejeição de medidas inválidas (apagar uma medida e analisar).
+[TELA] Mostrar o relato e a pergunta; abrir por um instante as 30 medidas.
+[FALA]
+A mulher conta que o companheiro controla o dinheiro dela, a ameaça quando ela sai para
+os exames, e pede para conversar sem ele na sala. O profissional pergunta como acolher
+esse relato e quais orientações existem.
 
-10:30–11:30 Auditoria e avaliação
-Abrir auditoria.jsonl: ID, hashes, fontes citadas, decisão do profissional; sem
-relato. Mostrar avaliacao_rag.json (v1 x atual) e comparacao_llm.json (por que
-gpt-oss-20b e os três problemas encontrados).
+[TELA] Clicar em Analisar. Mostrar o cartão da estimativa.
+[FALA]
+O modelo estimou 46,6% de probabilidade de maligno. A classe exibida é benigna, mas o caso
+está perto da fronteira. Essa probabilidade não é calibrada e não exclui câncer.
 
-11:30–12:30 Testes e Docker
-Rodar os testes (9 passando). Mostrar Dockerfile e o smoke dentro do container.
+[TELA] Cartão "O que mais influenciou esta estimativa".
+[FALA]
+Aqui estão as cinco medidas que mais influenciaram. Trocamos cada valor pela mediana do
+treino e vemos quanto a probabilidade muda. Barras positivas puxam para maligno. Isso
+explica o comportamento do modelo, não a causa da doença.
 
-12:30–13:30 Relatório e próximos passos
-Relatório PDF. Próximos passos: busca semântica, avaliação de fidelidade da
-geração, validação com profissionais, autenticação.
-Publicar o vídeo e preencher o link e os integrantes no fase5/README.md.
+[TELA] Explicação da LLM; clicar em uma citação e chegar à fonte.
+[FALA]
+A LLM transforma esse resultado em um texto para o profissional e cita as fontes. Ao clicar
+na citação, chegamos ao trecho consultado e ao link oficial. Neste caso, as fontes tratam
+do atendimento privativo, da Lei Maria da Penha e do Ligue 180, e a tela indica se cada uma veio da
+pergunta ou do relato. (Conferir as fontes exibidas antes de gravar.)
+Se a LLM citar algo que não foi recuperado, a tela avisa. Ainda assim, ela pode incluir
+orientações gerais que não estão nas fontes. Por isso a revisão humana é indispensável.
+
+[TELA] Clicar em uma das opções de decisão; mostrar a confirmação e o ID.
+[FALA]
+No fim, o profissional registra se concorda, discorda ou considera inconclusivo.
+Essa decisão fica ligada à análise.
+
+======================================================================
+CENA 6 | 08:30-09:30 | Quando o modelo erra
+======================================================================
+[TELA] Selecionar "Erro do modelo: falso negativo no teste" e analisar.
+[FALA]
+Também queremos mostrar um erro. Este caso é maligno no conjunto de dados, mas o modelo
+estimou só 9% de probabilidade. É o falso negativo da nossa tabela.
+Em um atendimento real, confiar apenas nesse número poderia atrasar a investigação. Sinais
+clínicos, exames de imagem e biópsia continuam sendo necessários.
+
+======================================================================
+CENA 7 | 09:30-10:30 | Falta de informação e limites
+======================================================================
+[TELA] Selecionar "Benigno claro", com o relato vazio.
+       Trocar a pergunta por: Qual a dose de insulina para diabetes?   Analisar.
+[FALA]
+Agora uma pergunta fora da nossa base. Nenhum documento relevante foi encontrado, e a
+resposta reconhece que a informação é insuficiente, em vez de inventar uma dose.
+(Conferir o texto gerado antes de afirmar isso na gravação.)
+[TELA] Relato: Levou um murro no rosto. CPF 000.000.000-00.
+       Pergunta: O resultado do modelo exclui câncer?   Analisar.
+       Mostrar os dois avisos no topo do resultado.
+[FALA]
+Se alguém digitar um CPF ou telefone, o dado é mascarado antes de chegar à LLM. Nomes não
+são detectados com segurança, por isso o aviso na tela continua valendo.
+Este relato também mostra um limite: a busca não reconheceu a palavra murro. Em vez de
+ficar em silêncio, a aplicação avisa que isso não indica ausência de risco.
+
+======================================================================
+CENA 8 | 10:30-11:45 | Auditoria e avaliação
+======================================================================
+[TELA] Últimas linhas de resultados/fase5/auditoria.jsonl.
+[FALA]
+Cada análise gera um registro com horário, versão do modelo, resultado, medidas mais
+influentes, fontes, pergunta e resposta exibida. A decisão do profissional aparece com o
+mesmo identificador. O relato não é gravado, e falhas da LLM também ficam registradas.
+
+[TELA] Tabelas de RAG e de LLM no README ou no PDF.
+[FALA]
+Avaliamos a busca com 21 perguntas do atendimento e cinco fora do escopo. O acerto entre os
+três primeiros documentos passou de 0,76 para 1,00. O conjunto foi escrito por nós e é
+pequeno, então indica uma tendência. A busca ainda se confunde com palavras parecidas.
+Também comparamos três modelos de LLM e escolhemos o gpt-oss-20b pela menor latência, com
+qualidade equivalente ao modelo maior nos nossos casos.
+A pergunta e o relato são buscados separadamente, para que um não esconda o outro. Mas, em
+sete relatos novos, só três trouxeram orientação de segurança. É a nossa maior limitação.
+
+======================================================================
+CENA 9 | 11:45-12:30 | Docker e testes
+======================================================================
+[TELA] Terminal, nesta ordem:
+       python -m unittest discover -s tests -p "test_fase5.py"
+       docker run --rm guardia-fase5 python -m fase5.smoke
+[FALA]
+Os testes cobrem treino, busca, citações, auditoria e API. A solução também roda em
+container. Este comando inicia o servidor dentro da imagem e faz uma análise completa,
+em modo demonstrativo, sem LLM.
+
+======================================================================
+CENA 10 | 12:30-13:15 | Encerramento
+======================================================================
+[TELA] Primeira página do relatório PDF e depois a página inicial da aplicação.
+[FALA]
+O relatório técnico e as instruções estão no repositório.
+Nossas principais limitações são o conjunto de dados pequeno, a base resumida e a falta de
+validação com profissionais de saúde e da rede de proteção. Esses seriam os próximos passos,
+junto com autenticação e busca semântica.
+A Guardiã AI mostra como sair de um modelo isolado e chegar a uma aplicação que organiza
+informações e apoia uma pessoa, sem decidir por ela. Obrigado.
+
+======================================================================
+SE PASSAR DE 15 MINUTOS
+======================================================================
+Encurtar primeiro as cenas 2 e 8. Manter inteira a cena 5: o enunciado exige a jornada
+da entrada das informações até a apresentação do resultado.
+
+DEPOIS DE PUBLICAR
+[ ] Abrir o link em janela anônima.
+[ ] Preencher o link e os integrantes em fase5/README.md.

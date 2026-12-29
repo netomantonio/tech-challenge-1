@@ -97,6 +97,11 @@ function mostrar(r) {
   }).join('');
 
   $('provedor').textContent = r.provedor_efetivo === 'demo-sem-llm' ? 'modo demo — sem LLM' : `LLM: ${r.provedor_efetivo}`;
+  $('mascarados').hidden = !r.identificadores_mascarados.length;
+  $('mascarados').textContent = `Removido antes da análise: ${r.identificadores_mascarados.join(', ')}. Nomes e endereços não são detectados; não os informe.`;
+  $('relato-sem-seguranca').hidden = !r.relato_sem_seguranca;
+  $('retida').hidden = r.verificacao.aprovada;
+  $('retida').textContent = `Resposta da LLM não exibida. Motivo: ${r.verificacao.motivos.join(', ')}.`;
   $('explicacao').innerHTML = markdown(r.explicacao, r.fontes, { invalidas: r.citacoes_invalidas });
   $('cit-invalidas').hidden = !r.citacoes_invalidas.length;
   $('cit-invalidas').textContent = `Atenção: a resposta citou fontes que não foram recuperadas: ${r.citacoes_invalidas.join(', ')}. Confira antes de usar.`;
@@ -105,7 +110,7 @@ function mostrar(r) {
   $('fontes').innerHTML = r.fontes.map((f) => {
     const citada = r.fontes_citadas.includes(f.id) ? 'citada na explicação' : 'recuperada, não citada';
     return `<li id="fonte-${esc(f.id)}"><strong>${esc(f.titulo)}</strong>
-      <div class="meta">${esc(f.id)} · ${f.contexto === 'saude' ? 'saúde' : 'segurança'} · similaridade ${num(f.score)} · ${citada}</div>
+      <div class="meta">${esc(f.id)} · ${f.contexto === 'saude' ? 'saúde' : 'segurança'} · busca: ${esc(f.origem.join(' e '))} · similaridade ${num(f.score)} · ${citada}</div>
       <p class="trecho">${esc(f.texto)}</p>
       <a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Fonte oficial</a> · consultada em ${esc(f.consultado_em)}</li>`;
   }).join('');

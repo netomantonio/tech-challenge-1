@@ -65,5 +65,47 @@
       "documentos_por_pergunta": 1.4285714285714286,
       "falhas": []
     }
-  ]
+  ],
+  "pares_pergunta_relato": 8,
+  "resultados_pares": [
+    {
+      "modo": "busca única (anterior)",
+      "acerto_saude": 1.0,
+      "acerto_seguranca": 0.75,
+      "acerto_nos_dois": 0.75,
+      "documentos_por_atendimento": 2.375,
+      "falhas": [
+        {
+          "pergunta": "O resultado do modelo exclui câncer?",
+          "relato": "Ele me bate e ameaça me matar se eu contar",
+          "saude": true,
+          "seguranca": false
+        },
+        {
+          "pergunta": "De onde vêm as medidas usadas pelo modelo?",
+          "relato": "Disse que apanhou de novo no fim de semana",
+          "saude": true,
+          "seguranca": false
+        }
+      ]
+    },
+    {
+      "modo": "buscas separadas (atual)",
+      "acerto_saude": 1.0,
+      "acerto_seguranca": 1.0,
+      "acerto_nos_dois": 1.0,
+      "documentos_por_atendimento": 3.0,
+      "falhas": []
+    }
+  ],
+  "relatos_novos": {
+    "relatos": 7,
+    "com_documento_de_seguranca": 3,
+    "sem_documento_de_seguranca": [
+      "Levou um murro no rosto",
+      "Ele quebrou o celular dela",
+      "Ele grita e joga coisas nela",
+      "Ele disse que vai acabar com a vida dela"
+    ]
+  }
 }

@@ -63,11 +63,14 @@ Scripts de análise (geram os arquivos de `resultados/fase5/`):
 
 ```
 Interface web / API (FastAPI)
-  -> LangGraph: modelo -> recuperação -> explicação -> auditoria
+  -> LangGraph: proteção -> modelo -> recuperação -> explicação -> verificação -> auditoria
+       proteção:    mascara CPF, RG, telefone, e-mail, Cartão SUS e CEP
        modelo:      regressão logística + contribuições locais
-       recuperação: TF-IDF sobre 12 documentos públicos (knowledge.json)
+       recuperação: TF-IDF sobre 12 documentos públicos (knowledge.json),
+                    com buscas separadas para a pergunta e para o relato
        explicação:  LLM via Groq (ou demo sem LLM)
-       auditoria:   JSONL sem relato nem medidas brutas
+       verificação: retém resposta com diagnóstico, descarte de câncer, prescrição ou nível de risco de violência
+       auditoria:   JSONL com medidas, pergunta e resposta; sem o relato
   -> profissional revisa e registra a decisão (POST /revisao)
 ```
 
@@ -76,6 +79,7 @@ Interface web / API (FastAPI)
 | `train.py`                                          | treino, comparação, métricas e seleção dos exemplos                |
 | `explore.py`                                        | exploração dos dados e teste das decisões de preparo                 |
 | `rag.py`                                            | pré-processamento e recuperação; `rag_eval.py` avalia as variantes |
+| `guardrails.py`                                     | mascaramento da entrada e verificação da resposta da LLM               |
 | `service.py`                                        | grafo LangGraph, prompt, extração de citações e auditoria           |
 | `app.py` e `web/`                                 | API e interface (HTML/JS puro, mesmo padrão das Fases 3 e 4)           |
 | `compare_llm.py`, `validate_llm.py`, `smoke.py` | verificações com LLM real e no Docker                                 |
@@ -138,6 +142,22 @@ do escopo:
 | v1                                             |         0,76 |      0,27 |                       0,00 |           3,0 |
 | stopwords + palavras-chave + prefixo 6 (atual) |         1,00 |      0,83 |                       0,60 |           1,4 |
 
+Num atendimento, a pergunta pode ser de saúde e o relato, de violência. Com uma busca
+única, um contexto ocupava as vagas do outro: "O resultado do modelo exclui câncer?" com
+o relato "Ele me bate e ameaça me matar" não trazia nenhum documento de segurança. Agora
+são duas buscas, com até três documentos cada. Em oito pares de pergunta e relato:
+
+| Busca | Saúde | Segurança | Os dois | Docs/atendimento |
+| --- | ---: | ---: | ---: | ---: |
+| única (anterior) | 1,00 | 0,75 | 0,75 | 2,4 |
+| separadas (atual) | 1,00 | 1,00 | 1,00 | 3,0 |
+
+O valor 1,00 é otimista: um dos pares ("apanhou") só passou depois de ampliarmos o
+vocabulário da base. Em sete relatos novos, fora desse ajuste, apenas três trouxeram
+algum documento de segurança ("Levou um murro no rosto", por exemplo, não traz nenhum).
+Por isso, quando um relato não encontra orientação de segurança, a interface avisa que
+isso não indica ausência de risco.
+
 Duas perguntas fora do escopo ainda recuperam um documento por casamento
 acidental ("alta", "previsão"), e "medidas" traz também o documento de medidas
 protetivas. É o limite de uma busca lexical.
@@ -152,8 +172,10 @@ O `.env.example` sugeria `llama-3.1-8b-instant`, que saiu da lista do Groq.
 Comparamos os modelos disponíveis nos quatro casos de exemplo e numa pergunta
 fora do escopo (`comparacao_llm.json`): `gpt-oss-20b` e `gpt-oss-120b` ficaram
 equivalentes (citações só de fontes recuperadas, nenhuma inversão de classe);
-o 20b ficou como padrão pela latência (~1,4 s contra ~3,7 s). O `qwen3.8-27b`
-levou mais de 30 s por resposta.
+o 20b ficou como padrão pela latência (~1,0 s contra ~1,4 s). O `qwen3.8-27b` respondeu
+em ~2,4 s, seguiu menos a estrutura pedida e esperou 273 s pelo limite de uso da conta.
+Uma versão anterior deste texto dizia que ele levava mais de 30 s por resposta: a medição
+somava essa espera à latência, e foi corrigida.
 
 A comparação revelou três problemas, já corrigidos: os gpt-oss liam "classe 0"
 como benigno (agora o rótulo vai por extenso); o 20b esgotava o limite padrão de
@@ -164,14 +186,37 @@ Mesmo citando fontes, a LLM ainda acrescenta orientações gerais que não estã
 nelas. O prompt restringe diagnóstico, prescrição e decisões de segurança, mas
 não garante obediência. A revisão profissional é obrigatória.
 
+Depois da LLM, `guardrails.py` verifica a resposta. Diagnóstico afirmativo, descarte de câncer
+("não há câncer"), prescrição ou nível de risco de violência fazem a explicação inteira ser retida; a estimativa e as
+fontes continuam na tela, com o motivo. Das 15 respostas
+reais da comparação, 14 passaram e uma, do Qwen, foi retida por "prescrição". O texto dela não
+foi salvo e a repetição do caso passou, então não sabemos se a retenção foi correta; o script
+agora guarda o texto retido.
+São regras por expressão regular: outra forma de dizer a mesma coisa pode escapar, e uma
+frase aceitável pode ser retida.
+
+As respostas em `comparacao_llm.json` e `validacao_llm.json` foram geradas em 29/12/2026
+com o prompt atual (`guardia-v3`). São poucos casos e a LLM pode responder diferente a
+cada chamada.
+
 ## Auditoria e responsabilidade
 
-`resultados/fase5/auditoria.jsonl`: identificador, data UTC, hashes de entrada e
-resposta, modelo, versão, resultado, contribuições, fontes recuperadas e citadas,
-citações inválidas, provedor e versão do prompt; e, em linhas separadas, a
-decisão do profissional. Não armazena relato livre nem medidas brutas. Os hashes
-permitem conferir um registro apresentado depois, mas não reconstruir o
-atendimento, e não são anonimização forte. API local sem autenticação: não expor
+`resultados/fase5/auditoria.jsonl` tem três tipos de linha:
+
+- `analise`: identificador, data UTC, as 30 medidas, pergunta, modelo, versão, resultado,
+  contribuições, fontes com a origem (pergunta ou relato), fontes citadas, citações
+  inválidas, resposta exibida, resultado da verificação, texto retido (se houver),
+  provedor, versão do prompt e hashes;
+- `falha`: a mesma entrada e o tipo do erro, quando a LLM não responde;
+- `revisao_humana`: a decisão do profissional, ligada pelo ID.
+
+O relato não é gravado, só a indicação de que existia. Porém a pergunta e a resposta são,
+e a LLM pode repetir partes do relato. Aceitamos isso porque os dados são públicos ou
+sintéticos e o enunciado pede rastreabilidade; com dados reais, o arquivo precisaria de
+controle de acesso e prazo de retenção.
+
+CPF, RG, telefone, e-mail, Cartão SUS e CEP são mascarados antes da LLM e da auditoria. Nomes
+e endereços não são detectados: o aviso da interface continua valendo. API local sem autenticação: não expor
 como serviço de produção.
 
 ## Docker e testes
@@ -186,11 +231,11 @@ Para Groq no Docker: `-e FASE5_LLM_BACKEND=groq -e GROQ_API_KEY` com a chave
 definida no host. O treino roda no build. Os logs ficam no container; montar um
 volume com permissão do usuário guardia para persistir.
 
-Verificado: 9 testes passando; imagem Docker construída e, dentro do container,
+Verificado em 29/12/2026: 17 testes passando; imagem Docker construída e, dentro do container,
 `GET /`, `GET /health` e `POST /analisar` responderam 200 em modo demo
 (`validacao_docker.json`); LLM real validada com `openai/gpt-oss-20b`
 (`validacao_llm.json`, resposta completa salva).
 
-Pendente: gravar e publicar o vídeo e preencher integrantes e link acima.
+Pendente: gravar e publicar o vídeo e preencher integrantes e link acima. Ver `docs/plano_adequacao_fase5.md`.
 
 Fonte do dataset: https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_breast_cancer.html

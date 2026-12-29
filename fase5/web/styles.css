@@ -85,6 +85,10 @@ button:disabled { opacity: .6; cursor: progress; }
 .botoes button { background: transparent; color: var(--acento); margin-top: 4px; }
 .botoes button[aria-pressed="true"] { background: var(--acento); color: var(--painel); }
 .erro { color: var(--erro); font-size: .85rem; }
+.alerta {
+  margin: 0 0 12px; padding: 8px 12px; border-left: 4px solid var(--aviso-borda);
+  background: var(--aviso-fundo); border-radius: 6px; font-size: .85rem;
+}
 
 .cartao { border-top: 1px solid var(--borda); padding: 14px 0; }
 .cartao:first-child { border-top: 0; padding-top: 0; }
