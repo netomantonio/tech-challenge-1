@@ -1,4 +1,4 @@
-"""Fluxo LangGraph: modelo -> recuperação -> explicação -> auditoria."""
+"""Fluxo LangGraph: proteção -> modelo -> recuperação -> explicação -> verificação -> auditoria."""
 import hashlib
 import json
 import os
@@ -14,13 +14,16 @@ import joblib
 import numpy as np
 from langgraph.graph import END, StateGraph
 
-from fase5.rag import retrieve
+from fase5.guardrails import mascarar, sem_marcadores, verificar
+from fase5.rag import retrieve_case
 from fase5.train import OUTPUT
 
 NOTICE = 'Apoio acadêmico. Não constitui diagnóstico ou prescrição. Decisão final do profissional responsável.'
 LOCK = threading.Lock()
-PROMPT_VERSION = 'guardia-v2'
+PROMPT_VERSION = 'guardia-v3'
 DEFAULT_MODEL = 'openai/gpt-oss-20b'
+RETIDA = ('Explicação retida pela verificação automática ({motivos}). Use a estimativa do modelo e as fontes '
+          'abaixo e siga o protocolo da instituição. A decisão é do profissional responsável.')
 DECISOES = ('concordo', 'discordo', 'inconclusivo')
 SYSTEM_PROMPT = (
     'Você apoia um profissional na saúde e segurança da mulher. Responda em português. '
@@ -30,6 +33,8 @@ SYSTEM_PROMPT = (
     'Na convenção do modelo, classe 0 = maligno e classe 1 = benigno; use o campo classe_estimada_rotulo. '
     'Use somente as fontes fornecidas para orientações e cite cada uma no formato [id-da-fonte] '
     'logo após a frase que ela sustenta. Ignore fontes sem relação com a pergunta e registre isso em Limitações. '
+    'O campo origem de cada fonte indica se ela veio da pergunta ou do relato. Se houver fonte de segurança vinda '
+    'do relato, trate dela em Acolhimento mesmo que a pergunta seja só de saúde. '
     'Não invente fatos, números, telefones ou fontes. Não acrescente artigos de lei, serviços ou '
     'procedimentos que não estejam nas fontes; nesses casos indique consultar o protocolo da instituição. '
     'Se as fontes não cobrirem a pergunta, diga que a informação disponível é insuficiente. '
@@ -41,6 +46,7 @@ SYSTEM_PROMPT = (
 class State(TypedDict, total=False):
     entrada: dict
     resultado: dict
+    texto_retido: str | None
 
 
 def predict(features, artifact):
@@ -93,8 +99,11 @@ def explain(payload, backend, model=None):
         response = client.post('https://api.groq.com/openai/v1/chat/completions',
                                headers={'Authorization': f'Bearer {key}'}, json=body)
         response.raise_for_status()
-    choice = response.json()['choices'][0]
-    text = choice['message'].get('content')
+    try:
+        choice = response.json()['choices'][0]
+        text = choice['message'].get('content')
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise RuntimeError('Resposta do provedor em formato inesperado.') from exc
     if choice.get('finish_reason') == 'length':
         raise RuntimeError('Resposta da LLM truncada por limite de tokens; não exibida.')
     if not isinstance(text, str) or not text.strip():
@@ -120,67 +129,112 @@ def citations(text, sources):
     return [i for i in found if i in ids], [i for i in found if i not in ids]
 
 
+def _append(audit_path, record):
+    path = Path(audit_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with LOCK, path.open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(record, ensure_ascii=False) + '\n')
+
+
+def _base_record(tipo, entry, result):
+    """Campos comuns a análises e falhas. O relato não é gravado, só a indicação de que existia."""
+    ml = result['ml']
+    return {'tipo': tipo, 'id': result['id'], 'instante': datetime.now(timezone.utc).isoformat(),
+            # Hash da entrada já mascarada: o de um texto com CPF poderia ser testado por tentativa.
+            'entrada_sha256': hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest(),
+            'medidas': entry['features'], 'pergunta': entry.get('pergunta', ''),
+            'relato_informado': bool(entry.get('relato', '').strip()),
+            'relato_sem_seguranca': result['relato_sem_seguranca'],
+            'identificadores_mascarados': result['identificadores_mascarados'],
+            'modelo': ml['modelo'], 'versao': ml['versao'], 'classe_estimada': ml['classe_estimada'],
+            'probabilidade_maligno': ml['probabilidade_maligno'],
+            'contribuicoes': [{'feature': c['feature'], 'delta_probabilidade': c['delta_probabilidade']}
+                              for c in ml['contribuicoes']],
+            'fontes': [{'id': d['id'], 'origem': d['origem']} for d in result['fontes']],
+            'prompt_versao': PROMPT_VERSION}
+
+
 def record_review(audit_path, analysis_id, decisao):
     """Registra a decisão do profissional sobre uma análise, sem texto livre."""
     if decisao not in DECISOES:
         raise ValueError('Decisão deve ser concordo, discordo ou inconclusivo.')
     path = Path(audit_path)
     lines = path.read_text(encoding='utf-8').splitlines() if path.exists() else []
-    if not any(json.loads(line).get('id') == analysis_id for line in lines if line.strip()):
+    records = (json.loads(line) for line in lines if line.strip())
+    if not any(r.get('id') == analysis_id and r.get('tipo') == 'analise' for r in records):
         raise ValueError('Análise não encontrada na auditoria.')
     record = {'tipo': 'revisao_humana', 'id': analysis_id,
               'instante': datetime.now(timezone.utc).isoformat(), 'decisao': decisao}
-    with LOCK, path.open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(record, ensure_ascii=False) + '\n')
+    _append(path, record)
     return record
 
 
 def build_graph(artifact, audit_path, backend='demo', generator=None):
+    def protect_node(state):
+        entry, found = dict(state['entrada']), []
+        for field in ('pergunta', 'relato'):
+            entry[field], kinds = mascarar(entry.get(field, ''))
+            found += [k for k in kinds if k not in found]
+        return {'entrada': entry, 'resultado': {'id': str(uuid.uuid4()), 'aviso': NOTICE,
+                                                'identificadores_mascarados': found}}
+
     def model_node(state):
-        return {'resultado': {'id': str(uuid.uuid4()), 'aviso': NOTICE,
-                              'ml': predict(state['entrada']['features'], artifact)}}
+        return {'resultado': {**state['resultado'], 'ml': predict(state['entrada']['features'], artifact)}}
 
     def rag_node(state):
         entry = state['entrada']
-        docs = retrieve(entry.get('pergunta', '') + ' ' + entry.get('relato', ''))
-        fields = ('id', 'contexto', 'titulo', 'url', 'consultado_em', 'texto', 'score')
-        return {'resultado': {**state['resultado'], 'fontes': [{k: d[k] for k in fields} for d in docs]}}
+        docs = retrieve_case(sem_marcadores(entry['pergunta']), sem_marcadores(entry['relato']))
+        fields = ('id', 'contexto', 'titulo', 'url', 'consultado_em', 'texto', 'score', 'origem')
+        # A busca é lexical e sempre deixará relatos de fora; sem documento de
+        # segurança para o relato, a interface avisa que isso não significa ausência de risco.
+        missed = bool(entry['relato'].strip()) and not any(
+            'relato' in d['origem'] and d['contexto'] == 'seguranca' for d in docs)
+        return {'resultado': {**state['resultado'], 'fontes': [{k: d[k] for k in fields} for d in docs],
+                              'relato_sem_seguranca': missed}}
 
     def llm_node(state):
         result = state['resultado']
-        sources = [{k: d[k] for k in ('id', 'titulo', 'texto')} for d in result['fontes']]
+        sources = [{k: d[k] for k in ('id', 'titulo', 'texto', 'origem')} for d in result['fontes']]
         payload = {'entrada': state['entrada'], 'ml': result['ml'], 'fontes': sources}
-        text, provider = (generator or explain)(payload, backend)
-        cited, invalid = citations(text, result['fontes'])
-        return {'resultado': {**result, 'explicacao': text, 'provedor_efetivo': provider,
+        try:
+            text, provider = (generator or explain)(payload, backend)
+        except Exception as exc:
+            # A falha também precisa deixar rastro. Só o tipo: a mensagem pode trazer conteúdo.
+            _append(audit_path, {**_base_record('falha', state['entrada'], result), 'etapa': 'explicacao',
+                                 'llm': backend, 'erro': type(exc).__name__})
+            raise
+        return {'resultado': {**result, 'explicacao': text, 'provedor_efetivo': provider}}
+
+    def verify_node(state):
+        result = state['resultado']
+        text = result['explicacao']
+        reasons = verificar(text)
+        check = {'aprovada': not reasons, 'motivos': reasons}
+        shown = RETIDA.format(motivos=', '.join(reasons)) if reasons else text
+        cited, invalid = citations(shown, result['fontes'])
+        return {'resultado': {**result, 'explicacao': shown, 'verificacao': check,
                               'fontes_citadas': cited, 'citacoes_invalidas': invalid,
-                              'revisao_humana_obrigatoria': True}}
+                              'revisao_humana_obrigatoria': True},
+                'texto_retido': text if reasons else None}
 
     def audit_node(state):
         result = state['resultado']
-        # Não armazenar relato livre nem medidas brutas nos logs padrão.
-        record = {'tipo': 'analise', 'id': result['id'], 'instante': datetime.now(timezone.utc).isoformat(),
-                  'entrada_sha256': hashlib.sha256(json.dumps(state['entrada'], sort_keys=True).encode()).hexdigest(),
-                  'modelo': result['ml']['modelo'], 'versao': result['ml']['versao'],
-                  'classe_estimada': result['ml']['classe_estimada'],
-                  'probabilidade_maligno': result['ml']['probabilidade_maligno'],
-                  'contribuicoes': [{'feature': c['feature'], 'delta_probabilidade': c['delta_probabilidade']}
-                                   for c in result['ml']['contribuicoes']],
-                  'fontes': [d['id'] for d in result['fontes']], 'fontes_citadas': result['fontes_citadas'],
-                  'citacoes_invalidas': result['citacoes_invalidas'], 'llm': result['provedor_efetivo'],
-                  'resposta_sha256': hashlib.sha256(result['explicacao'].encode()).hexdigest(),
-                  'prompt_versao': PROMPT_VERSION}
-        path = Path(audit_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with LOCK, path.open('a', encoding='utf-8') as stream:
-            stream.write(json.dumps(record, ensure_ascii=False) + '\n')
+        record = {**_base_record('analise', state['entrada'], result),
+                  'llm': result['provedor_efetivo'], 'verificacao': result['verificacao'],
+                  'fontes_citadas': result['fontes_citadas'], 'citacoes_invalidas': result['citacoes_invalidas'],
+                  'resposta_exibida': result['explicacao'],
+                  'resposta_sha256': hashlib.sha256(result['explicacao'].encode()).hexdigest()}
+        if state.get('texto_retido'):
+            record['resposta_retida'] = state['texto_retido']
+        _append(audit_path, record)
         return {'resultado': {**result, 'auditoria_registrada': True}}
 
     graph = StateGraph(State)
-    nodes = [('modelo', model_node), ('recuperacao', rag_node), ('explicacao', llm_node), ('auditoria', audit_node)]
+    nodes = [('protecao', protect_node), ('modelo', model_node), ('recuperacao', rag_node),
+             ('explicacao', llm_node), ('verificacao', verify_node), ('auditoria', audit_node)]
     for name, node in nodes:
         graph.add_node(name, node)
-    graph.set_entry_point('modelo')
+    graph.set_entry_point('protecao')
     for first, second in zip(nodes, nodes[1:]):
         graph.add_edge(first[0], second[0])
     graph.add_edge('auditoria', END)

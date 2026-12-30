@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Guardiã AI</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2">
+  <link rel="stylesheet" href="/static/styles.css?v=3">
 </head>
 <body>
 <header class="topo">
@@ -48,9 +48,12 @@
 
   <section id="resultado" class="painel" aria-live="polite">
     <h2>2. Análise de apoio</h2>
-    <p id="vazio" class="nota">Escolha um caso e clique em Analisar. O fluxo executa: modelo → consulta à base →
-      explicação pela LLM → registro de auditoria.</p>
+    <p id="vazio" class="nota">Escolha um caso e clique em Analisar. O fluxo executa: proteção dos dados →
+      modelo → consulta à base → explicação pela LLM → verificação da resposta → registro de auditoria.</p>
     <div id="saida" hidden>
+      <p id="mascarados" class="alerta" role="status" hidden></p>
+      <p id="relato-sem-seguranca" class="alerta" role="status" hidden>Nenhuma orientação de segurança foi encontrada para
+        este relato. Isso não indica ausência de risco: leia o relato e, se houver sinal de violência, siga o protocolo da instituição.</p>
       <div class="cartao">
         <h3>Estimativa do modelo</h3>
         <p id="classe" class="classe"></p>
@@ -67,6 +70,7 @@
 
       <div class="cartao">
         <h3>Explicação <span id="provedor" class="selo pequeno"></span></h3>
+        <p id="retida" class="erro" role="alert" hidden></p>
         <div id="explicacao" class="explicacao"></div>
         <p id="cit-invalidas" class="erro" hidden></p>
       </div>
@@ -80,7 +84,8 @@
 
       <div class="cartao revisao">
         <h3>3. Decisão do profissional</h3>
-        <p class="nota">Registre se concorda com a análise. A decisão fica na auditoria junto com o ID da análise.</p>
+        <p class="nota">Registre se concorda com a análise. A decisão fica na auditoria junto com o ID da análise.
+          A auditoria guarda medidas, pergunta e resposta; o relato não é gravado.</p>
         <div class="botoes">
           <button type="button" data-decisao="concordo">Concordo</button>
           <button type="button" data-decisao="discordo">Discordo</button>
@@ -96,6 +101,6 @@
 <footer class="rodape">
   Protótipo acadêmico — Tech Challenge Fase 5 · <a href="/docs">API (/docs)</a>
 </footer>
-<script src="/static/app.js?v=2"></script>
+<script src="/static/app.js?v=3"></script>
 </body>
 </html>
